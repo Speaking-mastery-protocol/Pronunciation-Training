@@ -1,5 +1,5 @@
 // Paste your Apps Script Web app URL here (ends with /exec)
-const API_URL = 'https://script.google.com/macros/s/AKfycbzIya1QIjL_pg9jO5uw9iKEEbRlD9qSdnN734cgyPIpMqazCNZ0BL8U2SwByyBoXcxRuw/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbzIya1QIjL_pg9jO5uw9iKEEbRlD9qSdnN734cgyPIpMqazCNZ0BL8U2SwByyBoXcxRuw/exec.';
 
 let pendingRequests = 0;
 
