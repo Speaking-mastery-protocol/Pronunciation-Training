@@ -1,3 +1,17 @@
+/* ============ Error display (shows failures on screen) ============ */
+function showFatal(msg) {
+  let box = document.getElementById('fatal');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'fatal';
+    box.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999;background:#5A2A20;color:#F5F3EA;padding:.6rem 1rem;font:14px/1.4 monospace;white-space:pre-wrap;';
+    document.body.appendChild(box);
+  }
+  box.textContent = 'Error: ' + msg + '\n(Press F12 for details. Tap this bar to close.)';
+  box.onclick = () => box.remove();
+}
+window.addEventListener('error', e => showFatal(e.message));
+window.addEventListener('unhandledrejection', e => showFatal((e.reason && e.reason.message) || e.reason));
 /* ============ Constants ============ */
 const TYPE_INFO = {
   'Word': { text: 'One single word.', example: 'exclamation' },
