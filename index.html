@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pronunciation Training</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <!-- Global loader: gear + progress bar -->
+  <div id="loader" class="loader hidden" aria-live="polite">
+    <svg class="gear" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="36" fill="none" stroke="#D4AF61" stroke-width="16" stroke-dasharray="9 7"/>
+      <circle cx="50" cy="50" r="26" fill="none" stroke="#B08945" stroke-width="6"/>
+    </svg>
+    <div class="progress"><div class="progress-bar"></div></div>
+    <p class="muted">Loading...</p>
+  </div>
+
+  <!-- LOGIN -->
+  <section id="login-view" class="screen hidden">
+    <img class="logo" src="assets/logo.png" alt="Pronunciation Training logo">
+    <h1 class="center">Pronunciation Training</h1>
+    <form id="login-form" class="card">
+      <label>Username<input id="login-username" autocomplete="username" required></label>
+      <label>5-digit code<input id="login-code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="one-time-code" required></label>
+      <button class="btn primary wide" type="submit">Log in</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- LEARNER APP -->
+  <section id="app-view" class="screen hidden">
+    <header class="topbar">
+      <img class="logo-small" src="assets/logo.png" alt="Logo">
+      <div class="grow">
+        <h1>Pronunciation Training</h1>
+        <small id="greeting" class="muted"></small>
+      </div>
+      <button class="btn ghost" data-logout>Log out</button>
+    </header>
+
+    <main>
+      <section class="tab" data-tab="practice"><div id="practice-pane"></div></section>
+      <section class="tab hidden" data-tab="activity"><div id="activity-pane"></div></section>
+      <section class="tab hidden" data-tab="library"><div id="library-pane"></div></section>
+    </main>
+
+    <nav class="tabbar">
+      <button data-go="practice" class="active">Practice</button>
+      <button data-go="activity">Activity</button>
+      <button data-go="library">Library</button>
+    </nav>
+  </section>
+
+  <!-- ADMIN (TEACHER) CONSOLE -->
+  <section id="teacher-view" class="screen hidden">
+    <header class="topbar">
+      <img class="logo-small" src="assets/logo.png" alt="Logo">
+      <div class="grow"><h1>Teacher Dashboard</h1><small class="muted">Pronunciation Training</small></div>
+      <button class="btn ghost" data-logout>Log out</button>
+    </header>
+
+    <main id="admin-pane"></main>
+
+    <nav class="tabbar" id="admin-tabs">
+      <button data-admin="new" class="active">New Learner</button>
+      <button data-admin="learners">Learners</button>
+    </nav>
+  </section>
+
+  <!-- SESSION (full screen) -->
+  <section id="session-view" class="fullscreen hidden">
+    <p id="session-word" class="session-word"></p>
+    <p id="session-timer-label" class="muted"></p>
+    <div id="session-timer" class="timer">20:00</div>
+    <p id="session-goal" class="muted"></p>
+    <div class="bar"><div id="session-bar" class="fill"></div></div>
+    <button id="tap-btn" class="tap-btn" aria-label="Tap to count one repetition">
+      <span id="session-reps">0</span>
+      <small>Tap to count</small>
+    </button>
+    <div class="row">
+      <button id="undo-btn" class="btn ghost">-1</button>
+      <button id="stop-btn" class="btn danger">Stop</button>
+    </div>
+  </section>
+
+  <!-- MODAL -->
+  <div id="modal" class="modal hidden"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
