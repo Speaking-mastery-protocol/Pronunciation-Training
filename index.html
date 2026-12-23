@@ -25,7 +25,7 @@
     <h1 class="center">Pronunciation Training</h1>
     <form id="login-form" class="card">
       <label>Username<input id="login-username" autocomplete="username" required></label>
-      <label>5-digit code<input id="login-code" inputmode="numeric" pattern="\d{5}" maxlength="5" autocomplete="one-time-code" required></label>
+      <label>5-digit code<input id="login-code" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="one-time-code" required></label>
       <button class="btn primary wide" type="submit">Log in</button>
       <p id="login-error" class="error"></p>
     </form>
@@ -43,60 +43,19 @@
     </header>
 
     <main>
-      <!-- Tab 1: Start Session -->
-      <section class="tab" data-tab="start">
-        <div class="center">
-          <button id="start-session-btn" class="btn primary big">Start Session</button>
-        </div>
-      </section>
-
-      <!-- Tab 2: Library -->
-      <section class="tab hidden" data-tab="library">
-        <div class="row filters">
-          <button class="btn small active" data-filter="all">All</button>
-          <button class="btn small" data-filter="practice">To Practice</button>
-          <button class="btn small" data-filter="completed">Completed</button>
-        </div>
-        <button id="add-word-btn" class="btn primary wide">+ Add new item</button>
-        <ul id="word-list" class="list"></ul>
-      </section>
-
-      <!-- Tab 3: Progress -->
-      <section class="tab hidden" data-tab="progress">
-        <h2>Sessions</h2>
-        <ul id="session-list" class="list"></ul>
-      </section>
-
-      <!-- Tab 4: Preferences -->
-      <section class="tab hidden" data-tab="prefs">
-        <div class="card">
-          <h2>Preferences</h2>
-          <form id="prefs-form">
-            <label>Your name<input id="pref-name" maxlength="60"></label>
-            <label>Start from a preset
-              <select id="pref-preset"></select>
-            </label>
-            <label>Background color<input id="pref-bg" type="color"></label>
-            <label>Card color<input id="pref-surface" type="color"></label>
-            <label>Accent color (buttons, highlights)<input id="pref-accent" type="color"></label>
-            <div class="row">
-              <button type="button" class="btn ghost" id="pref-reset">Reset to brand</button>
-              <button class="btn primary" type="submit">Save</button>
-            </div>
-          </form>
-        </div>
-      </section>
+      <section class="tab" data-tab="practice"><div id="practice-pane"></div></section>
+      <section class="tab hidden" data-tab="activity"><div id="activity-pane"></div></section>
+      <section class="tab hidden" data-tab="library"><div id="library-pane"></div></section>
     </main>
 
     <nav class="tabbar">
-      <button data-go="start" class="active">Start</button>
+      <button data-go="practice" class="active">Practice</button>
+      <button data-go="activity">Activity</button>
       <button data-go="library">Library</button>
-      <button data-go="progress">Progress</button>
-      <button data-go="prefs">Preferences</button>
     </nav>
   </section>
 
-  <!-- TEACHER APP -->
+  <!-- ADMIN (TEACHER) CONSOLE -->
   <section id="teacher-view" class="screen hidden">
     <header class="topbar">
       <img class="logo-small" src="assets/logo.png" alt="Logo">
@@ -104,29 +63,12 @@
       <button class="btn ghost" data-logout>Log out</button>
     </header>
 
-    <div class="card">
-      <h2>Students</h2>
-      <form id="create-student-form" class="inline">
-        <input id="new-student-username" placeholder="Username" required>
-        <input id="new-student-name" placeholder="Display name (optional)">
-        <button class="btn primary" type="submit">Create student</button>
-      </form>
-      <ul id="student-list" class="list"></ul>
-      <div class="row">
-        <button class="btn ghost" id="reset-code-btn">Reset code</button>
-        <button class="btn primary" id="confirm-student-btn">Confirm</button>
-      </div>
-    </div>
+    <main id="admin-pane"></main>
 
-    <div id="student-panel" class="card hidden">
-      <h2 id="student-title"></h2>
-      <div class="row">
-        <button class="btn small active" data-tview="list">List</button>
-        <button class="btn small" data-tview="calendar">Calendar</button>
-      </div>
-      <div id="teacher-list-view"></div>
-      <div id="teacher-calendar-view" class="hidden"></div>
-    </div>
+    <nav class="tabbar" id="admin-tabs">
+      <button data-admin="new" class="active">New Learner</button>
+      <button data-admin="learners">Learners</button>
+    </nav>
   </section>
 
   <!-- SESSION (full screen) -->
