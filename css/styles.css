@@ -246,21 +246,3 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .gear, .progress-bar { animation-duration: 3s; }
 }
-/* Top tab bar (overrides the old fixed bottom bar) */
-.screen { padding-bottom: 2rem; }
-.tabbar {
-  position: static; display: flex; gap: .5rem; flex-wrap: wrap;
-  background: none; border: 0; padding: 0; margin: 0 0 1.2rem; z-index: auto;
-}
-.tabbar button {
-  flex: 1 1 0; min-width: 120px; padding: .6rem .9rem;
-  font-family: var(--font-ui); font-size: .75rem; font-weight: 500;
-  letter-spacing: .1em; text-transform: uppercase; cursor: pointer;
-  background: rgba(27, 36, 19, .7); color: var(--muted);
-  border: 1px solid var(--olive); border-radius: 999px;
-}
-.tabbar button:hover { color: var(--text); border-color: var(--accent-2); }
-.tabbar button.active {
-  color: var(--accent); border-color: var(--accent-2);
-  background: rgba(40, 53, 27, .9);
-}
