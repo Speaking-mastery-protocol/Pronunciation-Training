@@ -1,27 +1,21 @@
 /* ============ Constants ============ */
-const DEFAULT_THEME = { bg: '#1B2413', surface: '#28351B', accent: '#D4AF61', text: '#F5F3EA', muted: '#D9D6C8' };
-const PRESETS = {
-  'Speaking Mastery Protocol (default)': DEFAULT_THEME,
-  'Olive Night': { bg: '#1B2413', surface: '#3D4B2B', accent: '#B08945', text: '#E6D6B8', muted: '#D9D6C8' },
-  'Ivory Light': { bg: '#F5F3EA', surface: '#D9D6C8', accent: '#B08945', text: '#4A4F43', muted: '#4A4F43' }
-};
 const TYPE_INFO = {
   'Word': { text: 'One single word.', example: 'exclamation' },
   'Word Transition': { text: 'Two or three words that belong together as one unit.', example: 'Front Desk' },
   'Sentence': { text: 'Four or more words.', example: 'I would like to book a table for two.' }
 };
+const COLUMNS = [
+  { type: 'Word', title: 'Individual Words' },
+  { type: 'Word Transition', title: 'Word Transitions' },
+  { type: 'Sentence', title: 'Sentences' }
+];
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SESSION_TIME_LIMIT = 20 * 60; // seconds
 const SESSION_REP_GOAL = 500;
 
 /* ============ State ============ */
-const state = {
-  user: null,
-  words: [],
-  sessions: [],
-  filter: 'all',
-  selectedWordId: null,
-  teacher: { students: [], selected: null, sessions: [], view: 'list', month: new Date(), dayKey: null }
-};
+const state = { user: null, words: [], sessions: [] };      // learner
+const admin = { students: [], cur: null, data: null };      // teacher console
 
 const SESSION = {
   word: null, startedAt: null, elapsed: 0, reps: 0,
@@ -37,12 +31,13 @@ const mmss = sec => {
   sec = Math.max(0, Math.floor(sec));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 };
-const fmtDate = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const luminance = hex => {
-  const n = parseInt(hex.slice(1), 16);
-  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-};
+const dayLabel = d => `${String(d.getDate()).padStart(2, '0')}/${d.toLocaleString('en-US', { month: 'short' })}/${d.getFullYear()}`;
+const timeOf = iso => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const adminPane = () => $('#admin-pane');
+const learnerData = () => ({ words: state.words, sessions: state.sessions, editable: true });
+const crumb = (label, go) => ({ label, go });
+const menuTile = (key, title, sub) => `<button class="tile-card" data-menu="${key}"><strong>${title}</strong><small>${esc(sub)}</small></button>`;
 
 function toast(msg) {
   const t = document.createElement('div');
@@ -72,27 +67,84 @@ function confirmBox(message, yes = 'Yes', no = 'No') {
   });
 }
 
+/* Single-field popup used for username, display name, and password */
+function editField(title, label, value, onSave, isCode = false) {
+  const box = openModal(`<h2>${esc(title)}</h2>
+    <form class="col">
+      <label>${esc(label)}<input id="ef" value="${esc(value)}" ${isCode ? 'inputmode="numeric" maxlength="5"' : 'maxlength="60"'} autocomplete="off" required></label>
+      <p class="error" id="ef-err"></p>
+      <div class="row">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>`);
+  box.querySelector('[data-close]').onclick = closeModal;
+  box.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await onSave(box.querySelector('#ef').value.trim());
+      closeModal();
+    } catch (err) {
+      box.querySelector('#ef-err').textContent = err.message;
+    }
+  });
+}
+
+/* Breadcrumbs + view painter. Each view receives its parent crumbs and builds its own last crumb. */
+function paint(pane, crumbs, body, bind) {
+  const nav = crumbs.length
+    ? `<nav class="crumbs">${crumbs.map((c, i) => i === crumbs.length - 1
+        ? `<span class="crumb current" aria-current="page">${esc(c.label)}</span>`
+        : `<button class="crumb" data-crumb="${i}">${esc(c.label)}</button><span class="sep">›</span>`).join('')}</nav>`
+    : '';
+  pane.innerHTML = nav + body;
+  pane.querySelectorAll('[data-crumb]').forEach(b => b.onclick = () => crumbs[+b.dataset.crumb].go());
+  if (bind) bind(pane);
+}
+
+function kanban(list, sel, clickable) {
+  return `<div class="kanban">${COLUMNS.map(c => {
+    const items = list.filter(w => w.type === c.type);
+    const cards = items.length
+      ? items.map(w => `<button class="kcard ${w.word_id === sel ? 'selected' : ''}" ${clickable ? `data-wid="${esc(w.word_id)}"` : 'disabled'}>
+          <strong>${esc(w.text)}</strong><small>${esc(w.status)}</small></button>`).join('')
+      : '<p class="muted">None yet.</p>';
+    return `<div class="kcol"><h3>${c.title}</h3>${cards}</div>`;
+  }).join('')}</div>`;
+}
+
+function sessionTiles(s) {
+  const extraMin = s.extra_minutes ? ` + ${s.extra_minutes} minutes` : '';
+  const extraReps = s.extra_reps ? ` + ${s.extra_reps} reps` : '';
+  return `<div class="gallery tiles">
+      <div class="tile"><small>Session name</small><strong>${esc(s.word_text)}</strong></div>
+      <div class="tile"><small>Time</small><strong>${SESSION_TIME_LIMIT / 60} minutes${extraMin}</strong><span class="muted">Recorded ${mmss(s.duration_seconds)}</span></div>
+      <div class="tile"><small>Reps</small><strong>${SESSION_REP_GOAL} reps${extraReps}</strong><span class="muted">Recorded ${s.repetitions}</span></div>
+    </div>
+    <p class="muted">${dayLabel(new Date(s.started_at))} · ${timeOf(s.started_at)} · ${esc(s.status)}</p>`;
+}
+
+function lastText(iso) {
+  if (!iso) return 'No sessions yet';
+  const d = new Date(iso), now = new Date();
+  if (dayKey(d) === dayKey(now)) return `Last session → Today at ${timeOf(iso)}`;
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return `Last practice session → ${days} ${days === 1 ? 'day' : 'days'} ago`;
+}
+
 function showScreen(name) {
   $('#login-view').classList.toggle('hidden', name !== 'login');
   $('#app-view').classList.toggle('hidden', name !== 'app');
   $('#teacher-view').classList.toggle('hidden', name !== 'teacher');
 }
 
-function applyTheme(theme) {
-  const t = { ...DEFAULT_THEME, ...(theme || {}) };
-  const s = document.documentElement.style;
-  s.setProperty('--bg', t.bg);
-  s.setProperty('--surface', t.surface);
-  s.setProperty('--accent', t.accent);
-  s.setProperty('--text', t.text);
-  s.setProperty('--muted', t.muted);
-}
-
 function logoutLocal() {
   localStorage.removeItem('vet_token');
   localStorage.removeItem('vet_user');
   state.user = null;
-  applyTheme(DEFAULT_THEME);
+  admin.students = [];
+  admin.cur = null;
   showScreen('login');
 }
 
@@ -103,7 +155,6 @@ async function init() {
   setLoading(true);
   try {
     bindStatic();
-    applyTheme(DEFAULT_THEME);
     const stored = JSON.parse(localStorage.getItem('vet_user') || 'null');
     if (localStorage.getItem('vet_token') && stored) {
       state.user = stored;
@@ -120,22 +171,20 @@ async function init() {
 }
 
 async function enterApp() {
-  applyTheme(state.user.theme);
   if (state.user.role === 'teacher') {
     showScreen('teacher');
     await loadStudents();
+    adminTab('new');
   } else {
     showScreen('app');
     $('#greeting').textContent = 'Hi, ' + state.user.display_name;
-    await Promise.all([loadWords(), loadSessions()]);
-    fillPrefs();
-    switchTab('start');
+    await refreshLearner();
+    switchTab('practice');
   }
 }
 
 /* ============ Event wiring (once) ============ */
 function bindStatic() {
-  // Login
   $('#login-form').addEventListener('submit', async e => {
     e.preventDefault();
     $('#login-error').textContent = '';
@@ -154,47 +203,14 @@ function bindStatic() {
     }
   });
 
-  // Logout (both views)
   $$('[data-logout]').forEach(b => b.addEventListener('click', async () => {
     try { await api('logout'); } catch (_) {}
     logoutLocal();
   }));
 
-  // Learner tab bar and filters
-  $$('.tabbar [data-go]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.go)));
-  $$('[data-filter]').forEach(b => b.addEventListener('click', () => {
-    state.filter = b.dataset.filter;
-    $$('[data-filter]').forEach(x => x.classList.toggle('active', x === b));
-    renderLibrary();
-  }));
-  $('#word-list').addEventListener('click', e => {
-    const li = e.target.closest('[data-id]');
-    if (!li) return;
-    state.selectedWordId = li.dataset.id;
-    renderLibrary();
-    const w = state.words.find(x => x.word_id === li.dataset.id);
-    toast('Selected: ' + w.text);
-  });
-  $('#add-word-btn').addEventListener('click', openAddWord);
-  $('#start-session-btn').addEventListener('click', openWordPicker);
+  $$('#app-view [data-go]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.go)));
+  $$('#admin-tabs [data-admin]').forEach(b => b.addEventListener('click', () => adminTab(b.dataset.admin)));
 
-  // Preferences
-  $('#prefs-form').addEventListener('submit', savePrefs);
-  $('#pref-preset').addEventListener('change', e => {
-    const p = PRESETS[e.target.value];
-    if (!p) return;
-    $('#pref-bg').value = p.bg;
-    $('#pref-surface').value = p.surface;
-    $('#pref-accent').value = p.accent;
-  });
-  $('#pref-reset').addEventListener('click', () => {
-    $('#pref-bg').value = DEFAULT_THEME.bg;
-    $('#pref-surface').value = DEFAULT_THEME.surface;
-    $('#pref-accent').value = DEFAULT_THEME.accent;
-    $('#pref-preset').value = Object.keys(PRESETS)[0];
-  });
-
-  // Session controls
   $('#tap-btn').addEventListener('click', tap);
   $('#undo-btn').addEventListener('click', () => {
     if (!SESSION.running) return;
@@ -202,148 +218,134 @@ function bindStatic() {
     updateSessionUI();
   });
   $('#stop-btn').addEventListener('click', onStop);
+}
 
-  // Teacher
-  $('#create-student-form').addEventListener('submit', createStudent);
-  $('#confirm-student-btn').addEventListener('click', () => {
-    if (!state.teacher.selected) return toast('Select a student first.');
-    openStudent(state.teacher.selected);
-  });
-  $('#reset-code-btn').addEventListener('click', resetCode);
-  $$('[data-tview]').forEach(b => b.addEventListener('click', () => {
-    state.teacher.view = b.dataset.tview;
-    renderTeacherSessions();
-  }));
-  $('#student-list').addEventListener('click', e => {
-    const li = e.target.closest('[data-sid]');
-    if (!li) return;
-    state.teacher.selected = li.dataset.sid;
-    renderStudents();
-  });
-  $('#teacher-list-view').addEventListener('click', e => {
-    const li = e.target.closest('[data-sidx]');
-    if (li) showSessionDetail(state.teacher.sessions[+li.dataset.sidx]);
-  });
-  $('#teacher-calendar-view').addEventListener('click', e => {
-    const T = state.teacher;
-    if (e.target.closest('#cal-prev')) { T.month = new Date(T.month.getFullYear(), T.month.getMonth() - 1, 1); return renderCalendar(); }
-    if (e.target.closest('#cal-next')) { T.month = new Date(T.month.getFullYear(), T.month.getMonth() + 1, 1); return renderCalendar(); }
-    const single = e.target.closest('[data-single]');
-    if (single) {
-      const s = T.sessions.find(x => dayKey(new Date(x.started_at)) === single.dataset.single);
-      return s && showSessionDetail(s);
-    }
-    const day = e.target.closest('[data-day]');
-    if (day) { T.dayKey = day.dataset.day; renderDayDetail(); return; }
-    const item = e.target.closest('[data-sidx]');
-    if (item) showSessionDetail(T.sessions[+item.dataset.sidx]);
-  });
+/* ============ Learner: data and tabs ============ */
+async function refreshLearner() {
+  const [w, s] = await Promise.all([api('getWords'), api('getSessions')]);
+  state.words = w.words;
+  state.sessions = s.sessions;
 }
 
 function switchTab(name) {
-  $$('.tab').forEach(t => t.classList.toggle('hidden', t.dataset.tab !== name));
-  $$('.tabbar [data-go]').forEach(b => b.classList.toggle('active', b.dataset.go === name));
-  if (name === 'library') loadWords();
-  if (name === 'progress') loadSessions();
-  if (name === 'prefs') fillPrefs();
+  $$('#app-view .tab').forEach(t => t.classList.toggle('hidden', t.dataset.tab !== name));
+  $$('#app-view [data-go]').forEach(b => b.classList.toggle('active', b.dataset.go === name));
+  const D = learnerData();
+  if (name === 'practice') practiceView($('#practice-pane'), D);
+  if (name === 'activity') activityView($('#activity-pane'), D, []);
+  if (name === 'library') libraryView($('#library-pane'), D, []);
 }
 
-/* ============ Learner: data ============ */
-async function loadWords() {
-  const { words } = await api('getWords');
-  state.words = words;
-  renderLibrary();
-}
+/* ============ Shared views (learner and admin) ============ */
 
-async function loadSessions() {
-  const { sessions } = await api('getSessions');
-  state.sessions = sessions;
-  renderProgress();
-}
-
-/* ============ Library ============ */
-function renderLibrary() {
-  const list = state.words.filter(w =>
-    state.filter === 'all' ||
-    (state.filter === 'practice' ? w.status === 'To Practice' : w.status === 'Completed'));
-  $('#word-list').innerHTML = list.length
-    ? list.map(w => `<li class="item ${w.word_id === state.selectedWordId ? 'selected' : ''}" data-id="${esc(w.word_id)}">
-        <div><strong>${esc(w.text)}</strong><span class="badge">${esc(w.type)}</span></div>
-        <span class="status ${w.status === 'Completed' ? 'done' : ''}">${esc(w.status)}</span>
-      </li>`).join('')
-    : '<li class="empty">No items here yet.</li>';
-}
-
-function openAddWord() {
-  const box = openModal(`<h2>New item</h2>
-    <form id="add-word-form" class="col">
-      <label>Word, group, or sentence<input id="new-text" maxlength="200" required></label>
-      <fieldset class="types">
-        <legend class="muted">Choose the type</legend>
-        ${Object.entries(TYPE_INFO).map(([k, v], i) => `
-          <label class="type-opt">
-            <input type="radio" name="type" value="${esc(k)}" ${i === 0 ? 'checked' : ''}>
-            <span><strong>${esc(k)}</strong>: ${esc(v.text)}<br><em>Example: ${esc(v.example)}</em></span>
-          </label>`).join('')}
-      </fieldset>
-      <div class="row">
-        <button type="button" class="btn ghost" data-close>Cancel</button>
-        <button class="btn primary" type="submit">Save</button>
-      </div>
-    </form>`);
-  box.querySelector('[data-close]').onclick = closeModal;
-  box.querySelector('#add-word-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const text = box.querySelector('#new-text').value.trim();
-    const type = box.querySelector('input[name=type]:checked').value;
-    try {
-      const { word } = await api('addWord', { text, type });
+// Library: kanban with To Practice / Completed switch. D.editable adds the "Add new item" button.
+function libraryView(pane, D, parents, filter = 'practice') {
+  const here = crumb('Library', () => libraryView(pane, D, parents, filter));
+  const crumbs = [...parents, here];
+  const list = D.words.filter(w => filter === 'completed' ? w.status === 'Completed' : w.status !== 'Completed');
+  const addBtn = D.editable ? `<button class="btn primary wide" data-add>+ Add new item</button>` : '';
+  const body = `${addBtn}
+    <div class="switch">
+      <button class="btn small ${filter === 'practice' ? 'active' : ''}" data-sw="practice">To Practice</button>
+      <button class="btn small ${filter === 'completed' ? 'active' : ''}" data-sw="completed">Completed</button>
+    </div>
+    ${kanban(list, null, filter === 'completed')}`;
+  paint(pane, crumbs, body, el => {
+    el.querySelectorAll('[data-sw]').forEach(b => b.onclick = () => libraryView(pane, D, parents, b.dataset.sw));
+    const add = el.querySelector('[data-add]');
+    if (add) add.onclick = () => openAddWord(word => {
       state.words.unshift(word);
-      state.selectedWordId = word.word_id;
-      closeModal();
-      renderLibrary();
-      toast('Item added and selected.');
-    } catch (err) {
-      toast(err.message);
-    }
+      libraryView(pane, learnerData(), parents, filter);
+    });
+    el.querySelectorAll('[data-wid]').forEach(b => b.onclick = () =>
+      wordView(pane, D, crumbs, D.words.find(x => x.word_id === b.dataset.wid)));
   });
 }
 
-/* ============ Start Session: picker ============ */
-function openWordPicker() {
-  if (!state.words.length) {
-    const box = openModal(`<h2>No items yet</h2><p>Add a word, word transition, or sentence in the Library first.</p>
-      <div class="row"><button class="btn primary" data-close>OK</button></div>`);
-    box.querySelector('[data-close]').onclick = closeModal;
-    return;
+function wordView(pane, D, parents, word) {
+  const here = crumb(word.text, () => wordView(pane, D, parents, word));
+  const sessions = D.sessions.filter(s => s.word_id === word.word_id);
+  const body = sessions.length
+    ? sessions.map(s => `<div class="info-card">${sessionTiles(s)}</div>`).join('')
+    : '<p class="muted">No sessions for this item yet.</p>';
+  paint(pane, [...parents, here], body);
+}
+
+// Activity: month calendar → day gallery → session info
+function activityView(pane, D, parents, month = new Date()) {
+  const here = crumb('Activity', () => activityView(pane, D, parents, month));
+  const y = month.getFullYear(), mo = month.getMonth();
+  const byDay = {};
+  D.sessions.forEach(s => {
+    const k = dayKey(new Date(s.started_at));
+    (byDay[k] ||= []).push(s);
+  });
+  let cells = DOW.map(d => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < new Date(y, mo, 1).getDay(); i++) cells += '<div></div>';
+  const n = new Date(y, mo + 1, 0).getDate();
+  for (let d = 1; d <= n; d++) {
+    const key = dayKey(new Date(y, mo, d));
+    const list = byDay[key] || [];
+    let body = '';
+    if (list.length === 1) body = `<button class="day-single" data-day="${key}">${esc(list[0].word_text)}</button>`;
+    else if (list.length > 1) body = `<button class="btn small" data-day="${key}">${list.length} sessions</button>`;
+    cells += `<div class="day"><div class="day-num">${d}</div>${body}</div>`;
   }
-  let sel = state.selectedWordId;
-  const box = openModal(`<h2>Choose an item to master</h2>
-    <ul class="list">${state.words.map(w => `
-      <li class="item ${w.word_id === sel ? 'selected' : ''}" data-pick="${esc(w.word_id)}">
-        <div><strong>${esc(w.text)}</strong><span class="badge">${esc(w.type)}</span></div>
-        <span class="status ${w.status === 'Completed' ? 'done' : ''}">${esc(w.status)}</span>
-      </li>`).join('')}</ul>
-    <div class="row">
-      <button class="btn ghost" data-close>Cancel</button>
-      <button class="btn primary" id="picker-go">Begin</button>
-    </div>`);
-  box.querySelector('[data-close]').onclick = closeModal;
-  box.querySelectorAll('[data-pick]').forEach(li => li.onclick = () => {
-    sel = li.dataset.pick;
-    box.querySelectorAll('[data-pick]').forEach(x => x.classList.toggle('selected', x === li));
+  const body = `<div class="cal-head">
+      <button class="btn small" data-prev>‹</button>
+      <strong>${month.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</strong>
+      <button class="btn small" data-next>›</button>
+    </div>
+    <div class="cal">${cells}</div>`;
+  paint(pane, [...parents, here], body, el => {
+    el.querySelector('[data-prev]').onclick = () => activityView(pane, D, parents, new Date(y, mo - 1, 1));
+    el.querySelector('[data-next]').onclick = () => activityView(pane, D, parents, new Date(y, mo + 1, 1));
+    el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => dayView(pane, D, [...parents, here], b.dataset.day));
   });
-  box.querySelector('#picker-go').onclick = () => {
-    if (!sel) return toast('Choose an item first.');
-    closeModal();
-    state.selectedWordId = sel;
-    startSession(sel);
-  };
 }
 
-/* ============ Session engine ============ */
+function dayView(pane, D, parents, key) {
+  const [y, m, d] = key.split('-').map(Number);
+  const here = crumb(dayLabel(new Date(y, m - 1, d)), () => dayView(pane, D, parents, key));
+  const list = D.sessions.filter(s => dayKey(new Date(s.started_at)) === key);
+  const body = list.length
+    ? `<div class="gallery">${list.map((s, i) => `<button class="tile-card" data-i="${i}">
+          <strong>${esc(s.word_text)}</strong><small>${timeOf(s.started_at)} · ${esc(s.status)}</small></button>`).join('')}</div>`
+    : '<p class="muted">No sessions on this day.</p>';
+  paint(pane, [...parents, here], body, el => {
+    el.querySelectorAll('[data-i]').forEach(b => b.onclick = () =>
+      sessionView(pane, [...parents, here], list[+b.dataset.i]));
+  });
+}
+
+function sessionView(pane, parents, s) {
+  const here = crumb(s.word_text, () => sessionView(pane, parents, s));
+  paint(pane, [...parents, here], sessionTiles(s));
+}
+
+/* ============ Learner: Practice ============ */
+function practiceView(pane, D) {
+  paint(pane, [], `<div class="center"><button class="btn primary big" data-practice>Start Practice Session</button></div>`, el => {
+    el.querySelector('[data-practice]').onclick = () => practicePick(pane, D, null);
+  });
+}
+
+function practicePick(pane, D, sel) {
+  const parents = [crumb('Practice', () => practiceView(pane, D))];
+  const here = crumb('Select Pronunciation Session', () => practicePick(pane, D, null));
+  const body = `${kanban(D.words, sel, true)}
+    <div class="row"><button class="btn primary" data-go-session ${sel ? '' : 'disabled'}>Start Session</button></div>`;
+  paint(pane, [...parents, here], body, el => {
+    el.querySelectorAll('[data-wid]').forEach(b => b.onclick = () => practicePick(pane, D, b.dataset.wid));
+    const go = el.querySelector('[data-go-session]');
+    go.onclick = () => { if (sel) startSession(sel); };
+  });
+}
+
+/* ============ Learner: Session engine ============ */
 function startSession(wordId) {
   const word = state.words.find(w => w.word_id === wordId);
+  if (!word) return;
   Object.assign(SESSION, {
     word, startedAt: new Date().toISOString(), elapsed: 0, reps: 0,
     timeLimit: SESSION_TIME_LIMIT, repGoal: SESSION_REP_GOAL,
@@ -460,7 +462,7 @@ function addTime(min, type) {
   const S = SESSION;
   S.timeLimit = Math.max(S.timeLimit ?? 0, S.elapsed) + min * 60;
   S.extraMin += min;
-  if (type === 'reps') S.repGoal = null; // 500 reps already met; session ends at the new time limit
+  if (type === 'reps') S.repGoal = null;
 }
 
 function addReps(n) {
@@ -498,197 +500,216 @@ async function endSession(status) {
   SESSION.popup = false;
   $('#session-view').classList.add('hidden');
   toast(status === 'Completed' ? 'Session completed.' : 'Session saved as incomplete.');
-  await Promise.all([loadWords(), loadSessions()]);
-  switchTab('progress');
+  await refreshLearner();
+  switchTab('activity');
 }
 
-/* ============ Progress ============ */
-function renderProgress() {
-  $('#session-list').innerHTML = state.sessions.length
-    ? state.sessions.map(s => `<li class="item">
-        <div><strong>${esc(s.word_text)}</strong><small>${fmtDate(s.started_at)}</small></div>
-        <div class="stats">
-          <span>${s.repetitions} reps · ${mmss(s.duration_seconds)}</span>
-          <span class="status ${s.status === 'Completed' ? 'done' : 'warn'}">${esc(s.status)}</span>
-        </div>
-      </li>`).join('')
-    : '<li class="empty">No sessions yet.</li>';
+function openAddWord(onAdded) {
+  const box = openModal(`<h2>New item</h2>
+    <form id="add-word-form" class="col">
+      <label>Word, group, or sentence<input id="new-text" maxlength="200" required></label>
+      <fieldset class="types">
+        <legend class="muted">Choose the type</legend>
+        ${Object.entries(TYPE_INFO).map(([k, v], i) => `
+          <label class="type-opt">
+            <input type="radio" name="type" value="${esc(k)}" ${i === 0 ? 'checked' : ''}>
+            <span><strong>${esc(k)}</strong>: ${esc(v.text)}<br><em>Example: ${esc(v.example)}</em></span>
+          </label>`).join('')}
+      </fieldset>
+      <div class="row">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>`);
+  box.querySelector('[data-close]').onclick = closeModal;
+  box.querySelector('#add-word-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = box.querySelector('#new-text').value.trim();
+    const type = box.querySelector('input[name=type]:checked').value;
+    try {
+      const { word } = await api('addWord', { text, type });
+      closeModal();
+      toast('Item added.');
+      onAdded(word);
+    } catch (err) {
+      toast(err.message);
+    }
+  });
 }
 
-/* ============ Preferences ============ */
-function fillPrefs() {
-  const u = state.user;
-  const t = { ...DEFAULT_THEME, ...(u.theme || {}) };
-  $('#pref-name').value = u.display_name || '';
-  $('#pref-preset').innerHTML = Object.keys(PRESETS).map(k => `<option>${esc(k)}</option>`).join('');
-  $('#pref-bg').value = t.bg;
-  $('#pref-surface').value = t.surface;
-  $('#pref-accent').value = t.accent;
+/* ============ Admin console: tabs ============ */
+function adminTab(name) {
+  $$('#admin-tabs [data-admin]').forEach(b => b.classList.toggle('active', b.dataset.admin === name));
+  if (name === 'new') newLearnerView(1, { username: '', display_name: '', code: '' });
+  else adminLearners();
 }
 
-async function savePrefs(e) {
-  e.preventDefault();
-  const bg = $('#pref-bg').value, surface = $('#pref-surface').value, accent = $('#pref-accent').value;
-  const dark = luminance(bg) < 0.5;
-  const theme = {
-    bg, surface, accent,
-    text: dark ? '#F5F3EA' : '#4A4F43',
-    muted: dark ? '#D9D6C8' : '#4A4F43'
-  };
-  const name = $('#pref-name').value.trim() || state.user.username;
-  try {
-    const { user } = await api('updateProfile', { display_name: name, theme });
-    state.user = { ...state.user, ...user };
-    localStorage.setItem('vet_user', JSON.stringify(state.user));
-    applyTheme(state.user.theme);
-    $('#greeting').textContent = 'Hi, ' + state.user.display_name;
-    toast('Preferences saved.');
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-/* ============ Teacher ============ */
 async function loadStudents() {
   const { students } = await api('listStudents');
-  state.teacher.students = students;
-  renderStudents();
+  admin.students = students;
 }
 
-function renderStudents() {
-  const sel = state.teacher.selected;
-  $('#student-list').innerHTML = state.teacher.students.length
-    ? state.teacher.students.map(s => `<li class="item ${s.user_id === sel ? 'selected' : ''}" data-sid="${esc(s.user_id)}">
-        <div><strong>${esc(s.display_name)}</strong><small>@${esc(s.username)}</small></div>
-      </li>`).join('')
-    : '<li class="empty">No students yet. Create one above.</li>';
-}
-
-async function createStudent(e) {
-  e.preventDefault();
-  try {
-    const { student, code } = await api('createStudent', {
-      username: $('#new-student-username').value.trim(),
-      display_name: $('#new-student-name').value.trim()
+/* Tab 1: New Learner (3 steps) */
+function newLearnerView(step, draft) {
+  const titles = ['Create username', 'Display name', 'Create 5-digit password'];
+  const labels = ['Username', 'Display name', '5-digit password'];
+  const values = [draft.username, draft.display_name, draft.code];
+  const isLast = step === 3;
+  const extra = step === 3 ? 'inputmode="numeric" maxlength="5"' : 'maxlength="60"';
+  const required = step === 2 ? '' : 'required';
+  paint(adminPane(), [], `<div class="card">
+      <p class="step-note">Step ${step} of 3</p>
+      <h2>${titles[step - 1]}</h2>
+      <form id="nl-form" class="col">
+        <label>${labels[step - 1]}<input id="nl-val" value="${esc(values[step - 1])}" ${extra} autocomplete="off" ${required}></label>
+        <p class="error" id="nl-err"></p>
+        <div class="row">
+          ${step > 1 ? '<button type="button" class="btn ghost" data-back>Back</button>' : ''}
+          <button class="btn primary" type="submit">${isLast ? 'Create Learner' : 'Continue'}</button>
+        </div>
+      </form>
+    </div>`, el => {
+    el.querySelector('#nl-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = el.querySelector('#nl-val').value.trim();
+      const err = el.querySelector('#nl-err');
+      const next = { ...draft };
+      if (step === 1) {
+        if (v.length < 3) { err.textContent = 'Use at least 3 characters.'; return; }
+        next.username = v;
+      }
+      if (step === 2) next.display_name = v;
+      if (step === 3) {
+        if (!/^\d{5}$/.test(v)) { err.textContent = 'Use exactly 5 digits.'; return; }
+        next.code = v;
+        return createLearner(next);
+      }
+      newLearnerView(step + 1, next);
     });
-    $('#create-student-form').reset();
-    state.teacher.students.push(student);
-    renderStudents();
-    const box = openModal(`<h2>Student created</h2>
-      <p>Login for <strong>${esc(student.username)}</strong>:</p>
-      <p class="code">${esc(code)}</p>
-      <p class="muted">Give this 5-digit code to the student. It is shown only now.</p>
-      <div class="row"><button class="btn primary" data-close>OK</button></div>`);
-    box.querySelector('[data-close]').onclick = closeModal;
+    const back = el.querySelector('[data-back]');
+    if (back) back.onclick = () => newLearnerView(step - 1, draft);
+  });
+}
+
+async function createLearner(d) {
+  try {
+    const { student } = await api('createStudent', {
+      username: d.username,
+      display_name: d.display_name || d.username,
+      code: d.code
+    });
+    admin.students.push(student);
+    toast('Learner created.');
+    adminTab('learners');
   } catch (err) {
     toast(err.message);
   }
 }
 
-async function resetCode() {
-  if (!state.teacher.selected) return toast('Select a student first.');
-  const yes = await confirmBox('Generate a new code? The student\'s old code will stop working.', 'Yes', 'Cancel');
+/* Tab 2: Learners gallery */
+function adminLearners() {
+  const here = crumb('Learners', adminLearners);
+  const body = admin.students.length
+    ? `<div class="gallery">${admin.students.map(s => `<button class="tile-card" data-lid="${esc(s.user_id)}">
+        <strong>${esc(s.display_name)}</strong><small>${esc(lastText(s.last_session_at))}</small></button>`).join('')}</div>`
+    : '<p class="muted">No learners yet. Use New Learner to create one.</p>';
+  paint(adminPane(), [here], body, el => {
+    el.querySelectorAll('[data-lid]').forEach(b => b.onclick = () => openLearner(b.dataset.lid));
+  });
+}
+
+async function openLearner(sid) {
+  admin.cur = admin.students.find(s => s.user_id === sid);
+  const [s, w] = await Promise.all([
+    api('getStudentSessions', { student_id: sid }),
+    api('getStudentWords', { student_id: sid })
+  ]);
+  admin.data = {
+    words: w.words,
+    sessions: s.sessions.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))),
+    editable: false
+  };
+  learnerMenu([crumb('Learners', adminLearners)]);
+}
+
+/* Learner menu: Activity / Library / Settings */
+function learnerMenu(parents) {
+  const here = crumb(admin.cur.display_name, () => learnerMenu(parents));
+  const base = [...parents, here];
+  const D = admin.data;
+  const P = adminPane();
+  paint(P, base, `<div class="gallery">
+      ${menuTile('activity', 'Activity', 'Sessions by day')}
+      ${menuTile('library', 'Library', 'Words, transitions and sentences')}
+      ${menuTile('settings', 'Settings', 'Username, name, password, delete')}
+    </div>`, el => {
+    el.querySelector('[data-menu=activity]').onclick = () => activityView(P, D, base);
+    el.querySelector('[data-menu=library]').onclick = () => libraryView(P, D, base);
+    el.querySelector('[data-menu=settings]').onclick = () => settingsView(P, base);
+  });
+}
+
+/* Settings */
+function settingsView(pane, parents) {
+  const here = crumb('Settings', () => settingsView(pane, parents));
+  const s = admin.cur;
+  paint(pane, [...parents, here], `<div class="gallery">
+      ${menuTile('username', 'Username', '@' + s.username)}
+      ${menuTile('name', 'Display name', s.display_name)}
+      ${menuTile('password', 'Password', 'Set a new 5-digit password')}
+      ${menuTile('delete', 'Delete user', 'Permanently remove this learner')}
+    </div>`, el => {
+    el.querySelector('[data-menu=username]').onclick = () => editUsername(pane, parents);
+    el.querySelector('[data-menu=name]').onclick = () => editDisplayName(pane, parents);
+    el.querySelector('[data-menu=password]').onclick = () => editPassword(pane, parents);
+    el.querySelector('[data-menu=delete]').onclick = () => deleteLearner();
+  });
+}
+
+async function saveStudent(fields) {
+  const s = admin.cur;
+  await api('updateStudent', { student_id: s.user_id, ...fields });
+  Object.assign(s, fields);
+  const row = admin.students.find(x => x.user_id === s.user_id);
+  if (row) Object.assign(row, fields);
+}
+
+function editUsername(pane, parents) {
+  editField('Edit username', 'Username', admin.cur.username, async v => {
+    if (v.length < 3) throw new Error('Use at least 3 characters.');
+    await saveStudent({ username: v });
+    settingsView(pane, parents);
+    toast('Username updated.');
+  });
+}
+
+function editDisplayName(pane, parents) {
+  editField('Edit display name', 'Display name', admin.cur.display_name, async v => {
+    if (!v) throw new Error('Enter a display name.');
+    await saveStudent({ display_name: v });
+    settingsView(pane, parents);
+    toast('Display name updated.');
+  });
+}
+
+function editPassword(pane, parents) {
+  editField('New 5-digit password', 'New password', '', async v => {
+    if (!/^\d{5}$/.test(v)) throw new Error('Use exactly 5 digits.');
+    await api('setStudentCode', { student_id: admin.cur.user_id, code: v });
+    settingsView(pane, parents);
+    toast('Password updated.');
+  }, true);
+}
+
+async function deleteLearner() {
+  const yes = await confirmBox('Are you sure you want to delete this learner?', 'Yes', 'No');
   if (!yes) return;
   try {
-    const { code } = await api('resetStudentCode', { student_id: state.teacher.selected });
-    const box = openModal(`<h2>New code</h2>
-      <p class="code">${esc(code)}</p>
-      <p class="muted">Give this to the student. It is shown only now.</p>
-      <div class="row"><button class="btn primary" data-close>OK</button></div>`);
-    box.querySelector('[data-close]').onclick = closeModal;
+    await api('deleteStudent', { student_id: admin.cur.user_id });
+    admin.students = admin.students.filter(s => s.user_id !== admin.cur.user_id);
+    toast('Learner deleted.');
+    adminTab('learners');
   } catch (err) {
     toast(err.message);
   }
-}
-
-async function openStudent(sid) {
-  const T = state.teacher;
-  T.selected = sid;
-  const { sessions } = await api('getStudentSessions', { student_id: sid });
-  T.sessions = sessions.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
-  T.dayKey = null;
-  const st = T.students.find(s => s.user_id === sid);
-  $('#student-title').textContent = st ? st.display_name : 'Student';
-  $('#student-panel').classList.remove('hidden');
-  renderStudents();
-  renderTeacherSessions();
-}
-
-function renderTeacherSessions() {
-  const T = state.teacher;
-  $$('[data-tview]').forEach(b => b.classList.toggle('active', b.dataset.tview === T.view));
-  $('#teacher-list-view').classList.toggle('hidden', T.view !== 'list');
-  $('#teacher-calendar-view').classList.toggle('hidden', T.view !== 'calendar');
-  if (T.view === 'list') renderTeacherList();
-  else renderCalendar();
-}
-
-function renderTeacherList() {
-  const items = state.teacher.sessions;
-  $('#teacher-list-view').innerHTML = items.length
-    ? `<ul class="list">${items.map((s, i) => `<li class="item" data-sidx="${i}">
-        <div><strong>${esc(s.word_text)}</strong><small>${fmtDate(s.started_at)}</small></div>
-        <span class="status ${s.status === 'Completed' ? 'done' : 'warn'}">${esc(s.status)}</span>
-      </li>`).join('')}</ul>`
-    : '<p class="muted">No sessions yet.</p>';
-}
-
-function renderCalendar() {
-  const T = state.teacher;
-  const y = T.month.getFullYear(), mo = T.month.getMonth();
-  const byDay = {};
-  T.sessions.forEach((s, idx) => {
-    const k = dayKey(new Date(s.started_at));
-    (byDay[k] = byDay[k] || []).push(idx);
-  });
-  const startPad = new Date(y, mo, 1).getDay();
-  const daysInMonth = new Date(y, mo + 1, 0).getDate();
-  let cells = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="dow">${d}</div>`).join('');
-  for (let i = 0; i < startPad; i++) cells += '<div></div>';
-  for (let d = 1; d <= daysInMonth; d++) {
-    const key = dayKey(new Date(y, mo, d));
-    const idxs = byDay[key] || [];
-    let body = '';
-    if (idxs.length === 1) body = `<button class="day-single" data-single="${key}">${esc(T.sessions[idxs[0]].word_text)}</button>`;
-    else if (idxs.length > 1) body = `<button class="btn small" data-day="${key}">${idxs.length} sessions</button>`;
-    cells += `<div class="day"><div class="day-num">${d}</div>${body}</div>`;
-  }
-  $('#teacher-calendar-view').innerHTML = `
-    <div class="cal-head">
-      <button class="btn small" id="cal-prev">‹</button>
-      <strong>${T.month.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</strong>
-      <button class="btn small" id="cal-next">›</button>
-    </div>
-    <div class="cal">${cells}</div>
-    <div id="day-detail"></div>`;
-  renderDayDetail();
-}
-
-function renderDayDetail() {
-  const T = state.teacher;
-  const el = $('#day-detail');
-  if (!el) return;
-  if (!T.dayKey) { el.innerHTML = ''; return; }
-  const list = T.sessions
-    .map((s, idx) => ({ s, idx }))
-    .filter(x => dayKey(new Date(x.s.started_at)) === T.dayKey);
-  el.innerHTML = `<h2>${esc(T.dayKey)}</h2><ul class="list">${list.map(x => `<li class="item" data-sidx="${x.idx}">
-      <div><strong>${esc(x.s.word_text)}</strong><small>${fmtDate(x.s.started_at)}</small></div>
-      <span class="status ${x.s.status === 'Completed' ? 'done' : 'warn'}">${esc(x.s.status)}</span>
-    </li>`).join('')}</ul>`;
-}
-
-function showSessionDetail(s) {
-  if (!s) return;
-  const box = openModal(`<h2>${esc(s.word_text)}</h2>
-    <ul class="details">
-      <li>Date: <strong>${fmtDate(s.started_at)}</strong></li>
-      <li>Attempts (repetitions): <strong>${s.repetitions}</strong></li>
-      <li>Time: <strong>${mmss(s.duration_seconds)}</strong></li>
-      <li>Status: <strong>${esc(s.status)}</strong></li>
-      <li>Extra time added: <strong>${s.extra_minutes} min</strong></li>
-      <li>Extra reps added: <strong>${s.extra_reps}</strong></li>
-    </ul>
-    <div class="row"><button class="btn primary" data-close>Close</button></div>`);
-  box.querySelector('[data-close]').onclick = closeModal;
 }
