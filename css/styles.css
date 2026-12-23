@@ -185,6 +185,19 @@ input[type=color] { height: 42px; padding: 2px; }
   background: var(--accent); color: #1B2413; padding: .6rem 1rem; border-radius: 8px;
   z-index: 300; font-family: var(--font-ui); font-size: .85rem; max-width: 90vw; text-align: center;
 }
+body {
+  background-color: var(--bg);
+  background-image: url('../assets/background.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* Let the background show through the screens */
+.screen {
+  background: transparent;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .gear, .progress-bar { animation-duration: 3s; }
