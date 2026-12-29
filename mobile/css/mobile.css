@@ -1,0 +1,96 @@
+/* Additions for the phone app. The look comes from styles.css. */
+html { -webkit-text-size-adjust: 100%; }
+body { overflow-wrap: anywhere; background-image: none; }
+/* iPhones do not support a fixed page background, so it sits on its own layer */
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1;
+  background: var(--bg) url('../assets/background.jpg') center / cover no-repeat;
+}
+button, .item, .type-opt { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.btn, .crumb { min-height: 44px; }
+.crumb { display: inline-flex; align-items: center; }
+.crumb.current { min-height: 0; }
+
+.screen {
+  min-height: 100dvh;
+  padding: max(.6rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    calc(6rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+.tabbar { padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.toast { bottom: calc(5.5rem + env(safe-area-inset-bottom)); width: max-content; }
+#login-view .card { max-width: 420px; margin: 1rem auto; }
+#login-view [data-install] { margin-top: .4rem; }
+
+.pill {
+  font-family: var(--font-ui); font-size: .75rem; white-space: nowrap; cursor: pointer; min-height: 36px;
+  padding: .3rem .8rem; border-radius: 999px; border: 1px solid var(--olive); background: var(--surface); color: var(--muted);
+}
+.pill.ok { color: var(--accent); }
+.pill.warn { background: #5A4A2A; color: var(--text); border-color: var(--accent-2); }
+.pill.off { background: var(--olive); color: var(--text); }
+@media (min-width: 641px) { .day-single { min-height: 40px; } }
+.note { font-size: .85rem; }
+.steps { padding-left: 1.3rem; }
+.steps li { margin-bottom: .6rem; }
+.modal-box { max-height: 85dvh; }
+
+/* Session screen: everything fits without scrolling, also on short phones */
+body.in-session { overflow: hidden; }
+.fullscreen {
+  overflow-y: auto; justify-content: safe center; overscroll-behavior: contain;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+}
+.fullscreen p { margin: 0; }
+.fullscreen > * { flex-shrink: 0; }
+.session-word { max-width: 100%; line-height: 1.15; }
+.session-word.long { font-size: 1.7rem; }
+.session-word.longer { font-size: 1.25rem; }
+.tap-btn { width: min(70vw, 300px, 40dvh); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tap-btn:active { background: var(--olive); }
+
+@media (max-width: 640px) {
+  .topbar { gap: .5rem .6rem; padding: .2rem 0 .8rem; }
+  .topbar .logo-small { height: 32px; }
+  .topbar h1 { font-size: 1.2rem; line-height: 1.1; white-space: nowrap; }
+  .topbar .grow { flex: 1 1 55%; }
+  .topbar [data-logout] { margin-left: auto; }
+  .topbar .btn { min-height: 36px; padding: .3rem .8rem; font-size: .8rem; }
+  .logo { width: 200px; }
+  .start { padding-top: 18vh; }
+
+  /* The three columns stack, so nothing scrolls sideways */
+  .kanban { grid-template-columns: 1fr; overflow: visible; }
+  .kcol { min-height: 0; }
+  .kcard { min-height: 48px; }
+  .switch .btn { flex: 1; }
+  .gallery { grid-template-columns: 1fr; }
+
+  /* Start Session stays in reach while the list scrolls */
+  .startbar { position: sticky; bottom: calc(3.9rem + env(safe-area-inset-bottom)); padding: .6rem 0; }
+  .startbar .btn { width: 100%; }
+  .startbar .btn:disabled { opacity: 1; background: var(--olive); border-color: var(--olive); color: var(--muted); }
+
+  /* Calendar: a day with practice is one large button showing how many sessions */
+  .cal { gap: 3px; }
+  .day { position: relative; min-height: 52px; padding: 3px 5px; }
+  .day.has { border-color: var(--accent-2); background: var(--surface); }
+  .day .day-text { display: none; }
+  .day [data-day] {
+    position: absolute; inset: 0; margin: 0; padding: 0 6px 4px; border: 0; background: none; min-height: 0;
+    display: flex; align-items: flex-end; justify-content: flex-end; color: var(--accent); font-family: var(--font-ui); font-size: .95rem; font-weight: 700;
+  }
+  .day .day-single::before { content: '1'; }
+}
+/* Short phones */
+@media (max-height: 620px) {
+  .fullscreen { gap: .5rem; }
+  .timer { font-size: 2.8rem; line-height: 1.1; }
+}
+/* Phone held sideways during a session */
+@media (max-height: 480px) and (orientation: landscape) {
+  .fullscreen { display: grid; grid-template-columns: 1fr auto; align-content: center; gap: .3rem 1.5rem; }
+  .fullscreen > * { grid-column: 1; justify-self: center; }
+  .fullscreen .tap-btn { grid-column: 2; grid-row: 1 / span 6; width: min(62dvh, 40vw); align-self: center; }
+  .timer { font-size: 2.4rem; line-height: 1.1; }
+  .bar { width: min(45vw, 400px); }
+}
