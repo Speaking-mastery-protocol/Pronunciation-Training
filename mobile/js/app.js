@@ -323,7 +323,7 @@ function activityView(pane, D, parents, month = new Date()) {
     let body = '';
     if (list.length === 1) body = `<button class="day-single" data-day="${key}" aria-label="1 session: ${esc(list[0].word_text)}"><span class="day-text">${esc(list[0].word_text)}</span></button>`;
     else if (list.length > 1) body = `<button class="btn small" data-day="${key}" aria-label="${list.length} sessions">${list.length}<span class="day-text"> sessions</span></button>`;
-    cells += `<div class="day${list.length ? ' has' : ''}" data-count="${list.length}"><div class="day-num">${d}</div>${body}</div>`;
+    cells += `<div class="day${list.length ? ' has' : ''}" data-count="${list.length}" data-date="${key}"${key === dayKey(new Date()) ? ' aria-current="date"' : ''}><div class="day-num">${d}</div>${body}</div>`;
   }
   const body = `<div class="cal-head">
       <button class="btn small" data-prev>‹</button>
@@ -337,6 +337,10 @@ function activityView(pane, D, parents, month = new Date()) {
     el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => dayView(pane, D, [...parents, here], b.dataset.day));
   });
 }
+
+// An app left open overnight moves the "today" circle when it is looked at again
+document.addEventListener('visibilitychange', () => $$('.cal .day[data-date]').forEach(c =>
+  c.dataset.date === dayKey(new Date()) ? c.setAttribute('aria-current', 'date') : c.removeAttribute('aria-current')));
 
 function dayView(pane, D, parents, key) {
   const [y, m, d] = key.split('-').map(Number);
