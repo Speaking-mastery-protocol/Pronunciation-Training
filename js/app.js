@@ -159,6 +159,10 @@ function logoutLocal() {
   state.user = null;
   admin.students = [];
   admin.cur = null;
+  admin.data = null;
+  admin.codes = {};
+  closeModal();
+  adminPane().innerHTML = '';
   showScreen('login');
 }
 
@@ -187,7 +191,6 @@ async function init() {
 async function enterApp() {
   if (state.user.role === 'teacher') {
     showScreen('teacher');
-    await loadStudents();
     adminTab('new');
   } else {
     showScreen('app');
@@ -549,181 +552,4 @@ function openAddWord(onAdded) {
       toast(err.message);
     }
   });
-}
-
-/* ============ Admin console: tabs ============ */
-function adminTab(name) {
-  $$('#admin-tabs [data-admin]').forEach(b => b.classList.toggle('active', b.dataset.admin === name));
-  if (name === 'new') newLearnerView(1, { username: '', display_name: '', code: '' });
-  else adminLearners();
-}
-
-async function loadStudents() {
-  const { students } = await api('listStudents');
-  admin.students = students;
-}
-
-/* Tab 1: New Learner (3 steps) */
-function newLearnerView(step, draft) {
-  const titles = ['Create username', 'Display name', 'Create 5-digit password'];
-  const labels = ['Username', 'Display name', '5-digit password'];
-  const values = [draft.username, draft.display_name, draft.code];
-  const isLast = step === 3;
-  const extra = step === 3 ? 'inputmode="numeric" maxlength="5"' : 'maxlength="60"';
-  const required = step === 2 ? '' : 'required';
-  paint(adminPane(), [], `<div class="card">
-      <p class="step-note">Step ${step} of 3</p>
-      <h2>${titles[step - 1]}</h2>
-      <form id="nl-form" class="col">
-        <label>${labels[step - 1]}<input id="nl-val" value="${esc(values[step - 1])}" ${extra} autocomplete="off" ${required}></label>
-        <p class="error" id="nl-err"></p>
-        <div class="row">
-          ${step > 1 ? '<button type="button" class="btn ghost" data-back>Back</button>' : ''}
-          <button class="btn primary" type="submit">${isLast ? 'Create Learner' : 'Continue'}</button>
-        </div>
-      </form>
-    </div>`, el => {
-    el.querySelector('#nl-form').addEventListener('submit', async e => {
-      e.preventDefault();
-      const v = el.querySelector('#nl-val').value.trim();
-      const err = el.querySelector('#nl-err');
-      const next = { ...draft };
-      if (step === 1) {
-        if (v.length < 3) { err.textContent = 'Use at least 3 characters.'; return; }
-        next.username = v;
-      }
-      if (step === 2) next.display_name = v;
-      if (step === 3) {
-        if (!/^\d{5}$/.test(v)) { err.textContent = 'Use exactly 5 digits.'; return; }
-        next.code = v;
-        return createLearner(next);
-      }
-      newLearnerView(step + 1, next);
-    });
-    const back = el.querySelector('[data-back]');
-    if (back) back.onclick = () => newLearnerView(step - 1, draft);
-  });
-}
-
-async function createLearner(d) {
-  try {
-    const { student } = await api('createStudent', {
-      username: d.username,
-      display_name: d.display_name || d.username,
-      code: d.code
-    });
-    admin.students.push(student);
-    toast('Learner created.');
-    adminTab('learners');
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-/* Tab 2: Learners gallery */
-function adminLearners() {
-  const here = crumb('Learners', adminLearners);
-  const body = admin.students.length
-    ? `<div class="gallery">${admin.students.map(s => `<button class="tile-card" data-lid="${esc(s.user_id)}">
-        <strong>${esc(s.display_name)}</strong><small>${esc(lastText(s.last_session_at))}</small></button>`).join('')}</div>`
-    : '<p class="muted">No learners yet. Use New Learner to create one.</p>';
-  paint(adminPane(), [here], body, el => {
-    el.querySelectorAll('[data-lid]').forEach(b => b.onclick = () => openLearner(b.dataset.lid));
-  });
-}
-
-async function openLearner(sid) {
-  admin.cur = admin.students.find(s => s.user_id === sid);
-  const [s, w] = await Promise.all([
-    api('getStudentSessions', { student_id: sid }),
-    api('getStudentWords', { student_id: sid })
-  ]);
-  admin.data = {
-    words: w.words,
-    sessions: s.sessions.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))),
-    editable: false
-  };
-  learnerMenu([crumb('Learners', adminLearners)]);
-}
-
-/* Learner menu: Activity / Library / Settings */
-function learnerMenu(parents) {
-  const here = crumb(admin.cur.display_name, () => learnerMenu(parents));
-  const base = [...parents, here];
-  const D = admin.data;
-  const P = adminPane();
-  paint(P, base, `<div class="gallery">
-      ${menuTile('activity', 'Activity', 'Sessions by day')}
-      ${menuTile('library', 'Library', 'Words, transitions and sentences')}
-      ${menuTile('settings', 'Settings', 'Username, name, password, delete')}
-    </div>`, el => {
-    el.querySelector('[data-menu=activity]').onclick = () => activityView(P, D, base);
-    el.querySelector('[data-menu=library]').onclick = () => libraryView(P, D, base);
-    el.querySelector('[data-menu=settings]').onclick = () => settingsView(P, base);
-  });
-}
-
-/* Settings */
-function settingsView(pane, parents) {
-  const here = crumb('Settings', () => settingsView(pane, parents));
-  const s = admin.cur;
-  paint(pane, [...parents, here], `<div class="gallery">
-      ${menuTile('username', 'Username', '@' + s.username)}
-      ${menuTile('name', 'Display name', s.display_name)}
-      ${menuTile('password', 'Password', 'Set a new 5-digit password')}
-      ${menuTile('delete', 'Delete user', 'Permanently remove this learner')}
-    </div>`, el => {
-    el.querySelector('[data-menu=username]').onclick = () => editUsername(pane, parents);
-    el.querySelector('[data-menu=name]').onclick = () => editDisplayName(pane, parents);
-    el.querySelector('[data-menu=password]').onclick = () => editPassword(pane, parents);
-    el.querySelector('[data-menu=delete]').onclick = () => deleteLearner();
-  });
-}
-
-async function saveStudent(fields) {
-  const s = admin.cur;
-  await api('updateStudent', { student_id: s.user_id, ...fields });
-  Object.assign(s, fields);
-  const row = admin.students.find(x => x.user_id === s.user_id);
-  if (row) Object.assign(row, fields);
-}
-
-function editUsername(pane, parents) {
-  editField('Edit username', 'Username', admin.cur.username, async v => {
-    if (v.length < 3) throw new Error('Use at least 3 characters.');
-    await saveStudent({ username: v });
-    settingsView(pane, parents);
-    toast('Username updated.');
-  });
-}
-
-function editDisplayName(pane, parents) {
-  editField('Edit display name', 'Display name', admin.cur.display_name, async v => {
-    if (!v) throw new Error('Enter a display name.');
-    await saveStudent({ display_name: v });
-    settingsView(pane, parents);
-    toast('Display name updated.');
-  });
-}
-
-function editPassword(pane, parents) {
-  editField('New 5-digit password', 'New password', '', async v => {
-    if (!/^\d{5}$/.test(v)) throw new Error('Use exactly 5 digits.');
-    await api('setStudentCode', { student_id: admin.cur.user_id, code: v });
-    settingsView(pane, parents);
-    toast('Password updated.');
-  }, true);
-}
-
-async function deleteLearner() {
-  const yes = await confirmBox('Are you sure you want to delete this learner?', 'Yes', 'No');
-  if (!yes) return;
-  try {
-    await api('deleteStudent', { student_id: admin.cur.user_id });
-    admin.students = admin.students.filter(s => s.user_id !== admin.cur.user_id);
-    toast('Learner deleted.');
-    adminTab('learners');
-  } catch (err) {
-    toast(err.message);
-  }
 }

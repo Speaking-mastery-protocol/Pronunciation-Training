@@ -6,6 +6,7 @@
   <title>Pronunciation Training</title>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;700&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/admin.css">
 </head>
 <body>
 
@@ -59,14 +60,14 @@
   <section id="teacher-view" class="screen hidden">
     <header class="topbar">
       <img class="logo-small" src="assets/logo.png" alt="Logo">
-      <div class="grow"><h1>Teacher Dashboard</h1><small class="muted">Pronunciation Training</small></div>
+      <div class="grow"><h1>Admin Console</h1><small class="muted">Pronunciation Training</small></div>
       <button class="btn ghost" data-logout>Log out</button>
     </header>
 
     <main id="admin-pane"></main>
 
     <nav class="tabbar" id="admin-tabs">
-      <button data-admin="new" class="active">New Learner</button>
+      <button data-admin="new" class="active">Create New Learner</button>
       <button data-admin="learners">Learners</button>
     </nav>
   </section>
@@ -93,5 +94,6 @@
 
   <script src="js/api.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/admin.js"></script>
 </body>
 </html>
